@@ -14,7 +14,6 @@ import {BaseHook} from "uniswap-hooks/base/BaseHook.sol";
 import {BaseHookFee} from "uniswap-hooks/fee/BaseHookFee.sol";
 
 import {ForgeMetadata} from "../base/ForgeMetadata.sol";
-import {ForgePayout} from "../base/ForgePayout.sol";
 
 /**
  * @title ILInsuranceHook
@@ -48,10 +47,10 @@ import {ForgePayout} from "../base/ForgePayout.sol";
  * @custom:slug il-insurance
  * @custom:family Risk
  * @custom:prior-art Bancor v2.1 and v3 underwrote impermanent loss from protocol reserves and suspended it when they could not. Thorchain does the same with a vesting schedule this borrows from. Options-based cover exists where an options market for the pair does. Funding the cover from the pool's own trading flow, inside the pool, with a fund that can only pay what it holds, is the contribution here.
- * @custom:limitation The fund is finite and claims are paid first-come. A pool that suffers a large correlated move after a quiet period will pay early withdrawers in full and later ones partially, which is the honest behaviour of a fund rather than a defect, but it is not the guarantee the word insurance implies. Cover is also valued in currency1 terms at the moment of withdrawal, so a provider withdrawing into a spike is measured against that spike.
+ * @custom:limitation The fund is finite and claims are paid first-come. A pool that suffers a large correlated move after a quiet period will pay early withdrawers in full and later ones partially, which is the honest behaviour of a fund rather than a defect, but it is not the guarantee the word insurance implies. Cover is valued in currency1 at the pool's spot price when the position is withdrawn, so a provider withdrawing into a spike is measured against that spike, and a swap earlier in the same transaction can move that price. Claims are paid in currency1 only: premium taken in currency0 is booked to fund0 and nothing pays it out. A position belongs to the address that called modifyLiquidity, normally a router, and the claim is paid to that address. Fees a provider collected in an earlier call, including a zero-liquidity modification, are not counted against the loss measured at a later withdrawal. Liquidity added to an existing position vests from the age of its first deposit.
  * @custom:chains base,arbitrum,unichain,robinhood,ethereum,optimism,polygon,bnb
  */
-contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
+contract ILInsuranceHook is BaseHookFee, ForgeMetadata {
     using StateLibrary for IPoolManager;
 
     /// @notice Basis-point denominator.
@@ -157,11 +156,28 @@ contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
         view
         returns (uint256 claim, uint256 heldValue, uint256 positionValue)
     {
+        return _measure(position, coverOf[position].liquidity, amount0Out, amount1Out);
+    }
+
+    /**
+     * @dev Measures what leaving with `amount0Out` and `amount1Out` cost a position that is removing
+     * `liquidityRemoved` of the liquidity it holds.
+     *
+     * The deposit the withdrawal is compared against is the share of it that the removed liquidity accounts for. A
+     * withdrawal of a tenth of a position is judged against a tenth of what went in. Judging it against all of
+     * it made every partial exit look like a nine-tenths loss, paid in full out of the fund at an unchanged price.
+     */
+    function _measure(bytes32 position, uint128 liquidityRemoved, uint256 amount0Out, uint256 amount1Out)
+        private
+        view
+        returns (uint256 claim, uint256 heldValue, uint256 positionValue)
+    {
         Cover memory cover = coverOf[position];
         if (cover.deposited0 == 0 && cover.deposited1 == 0) return (0, 0, 0);
 
         uint256 priceX96 = _priceX96();
-        heldValue = FullMath.mulDiv(cover.deposited0, priceX96, 1 << 96) + cover.deposited1;
+        heldValue = FullMath.mulDiv(_share(cover.deposited0, liquidityRemoved, cover.liquidity), priceX96, 1 << 96)
+            + _share(cover.deposited1, liquidityRemoved, cover.liquidity);
         positionValue = FullMath.mulDiv(amount0Out, priceX96, 1 << 96) + amount1Out;
         if (positionValue >= heldValue) return (0, heldValue, positionValue);
 
@@ -170,6 +186,11 @@ contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
         claim = (claim * vestedBps(position)) / BPS;
         // The fund pays what it holds and never more. There is no lender of last resort behind this.
         if (claim > fund1) claim = fund1;
+    }
+
+    /// @dev The part of `deposited` that `removed` of `held` liquidity accounts for. All of it once nothing would remain.
+    function _share(uint128 deposited, uint128 removed, uint128 held) private pure returns (uint256) {
+        return removed >= held ? deposited : FullMath.mulDiv(deposited, removed, held);
     }
 
     /// @dev The pool's current price of currency0 in currency1, as a Q96 ratio.
@@ -246,22 +267,25 @@ contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
         uint256 out0 = delta.amount0() > 0 ? uint256(uint128(delta.amount0())) : 0;
         uint256 out1 = delta.amount1() > 0 ? uint256(uint128(delta.amount1())) : 0;
 
-        (uint256 claim, uint256 heldValue, uint256 positionValue) = quoteClaim(position, out0, out1);
+        (uint256 claim, uint256 heldValue, uint256 positionValue) =
+            _measure(position, liquidityRemoved, out0, out1);
 
         Cover storage cover = coverOf[position];
-        cover.liquidity = liquidityRemoved >= cover.liquidity ? 0 : cover.liquidity - liquidityRemoved;
+        uint128 held = cover.liquidity;
 
-        if (cover.liquidity == 0) {
+        if (liquidityRemoved >= held) {
             // A full exit clears the record outright rather than leaving the wei of dust that rounding produces.
+            cover.liquidity = 0;
             cover.deposited0 = 0;
             cover.deposited1 = 0;
             cover.openedAt = 0;
         } else {
-            // Both casts are safe: the comparison in each line only reaches the cast when `out` is below a uint128.
+            // Both casts are safe: a share of a uint128 is never larger than the uint128 it came from.
             // forge-lint: disable-next-line(unsafe-typecast)
-            cover.deposited0 = out0 >= cover.deposited0 ? 0 : cover.deposited0 - uint128(out0);
+            cover.deposited0 -= uint128(_share(cover.deposited0, liquidityRemoved, held));
             // forge-lint: disable-next-line(unsafe-typecast)
-            cover.deposited1 = out1 >= cover.deposited1 ? 0 : cover.deposited1 - uint128(out1);
+            cover.deposited1 -= uint128(_share(cover.deposited1, liquidityRemoved, held));
+            cover.liquidity = held - liquidityRemoved;
         }
 
         emit LossMeasured(position, heldValue, positionValue, claim);
@@ -269,8 +293,21 @@ contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
         if (claim > 0) {
             fund1 -= claim;
             paidOut1 += claim;
-            _payout(key.currency0, key.currency1, to, 0, claim);
+            _payClaim(key.currency1, to, claim);
         }
+    }
+
+    /**
+     * @dev Pays a claim as real tokens from inside the withdrawal that earned it.
+     *
+     * A withdrawal runs inside an `unlock` the caller opened, so this hook cannot open its own: `unlock` reverts with
+     * `AlreadyUnlocked` there, which would have made every withdrawal that earned a claim revert. Inside the caller's
+     * unlock the hook just burns its ERC-6909 claim and takes the token. The burn credits the hook and the take debits
+     * it by the same amount, so the hook ends the callback owing nothing.
+     */
+    function _payClaim(Currency currency, address to, uint256 amount) private {
+        poolManager.burn(address(this), currency.toId(), amount);
+        poolManager.take(currency, to, amount);
     }
 
     /// @dev The slice of each swap that funds the cover.
@@ -319,11 +356,6 @@ contract ILInsuranceHook is BaseHookFee, ForgeMetadata, ForgePayout {
      * as a claim, so a route to move it would be a route to drain the cover providers are relying on.
      */
     function handleHookFees(Currency[] memory) public pure override {}
-
-    /// @inheritdoc ForgePayout
-    function _payoutManager() internal view override returns (IPoolManager) {
-        return poolManager;
-    }
 
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
