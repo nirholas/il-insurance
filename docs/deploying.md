@@ -14,9 +14,12 @@ This hook needs `0x1544` in those bits, from claiming:
 
 ## Running it
 
+The pool's three terms are constructor arguments and cannot change afterwards, so the script reads them from the environment (see `.env.example`): `PREMIUM_BPS` (hundredths of a bip, at most 100000), `COVERAGE_BPS` (basis points, at most 10000) and `FULL_COVER_AFTER` (seconds).
+
 ```bash
 export PRIVATE_KEY=0x...
 export RPC_URL=https://mainnet.base.org
+export PREMIUM_BPS=5000 COVERAGE_BPS=8000 FULL_COVER_AFTER=2592000
 
 # Dry run. Mines the salt, prints the address, sends nothing.
 forge script script/Deploy.s.sol --rpc-url $RPC_URL

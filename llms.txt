@@ -1,12 +1,13 @@
 # il-insurance
 
-> Pays liquidity providers back for divergence loss, out of a fund the pool's own trading fills.
+> ILInsurance is a Uniswap v4 hook that pays liquidity providers back part of their measured impermanent loss when they withdraw, out of a fund filled by a premium taken from every swap. Cover vests with time held and a claim never exceeds the fund. No owner. Unaudited.
 
 il-insurance is an open-source repository by nirholas, part of the three.ws ecosystem.
 
 ## Docs
 
 - [README](https://github.com/nirholas/il-insurance/blob/HEAD/README.md): install, usage and reference
+- [FAQ](https://github.com/nirholas/il-insurance/blob/HEAD/README.md#faq)
 - [How it works](https://github.com/nirholas/il-insurance/blob/HEAD/README.md#how-it-works)
 - [Prior art](https://github.com/nirholas/il-insurance/blob/HEAD/README.md#prior-art)
 - [Where it does not help](https://github.com/nirholas/il-insurance/blob/HEAD/README.md#where-it-does-not-help)

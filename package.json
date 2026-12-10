@@ -2,7 +2,7 @@
   "name": "il-insurance",
   "version": "1.0.0",
   "private": true,
-  "description": "Pays liquidity providers back for divergence loss, out of a fund the pool's own trading fills.",
+  "description": "ILInsurance is a Uniswap v4 hook that pays liquidity providers back part of their measured impermanent loss when they withdraw, out of a fund filled by a premium taken from every swap. Cover vests with time held and a claim never exceeds the fund. No owner. Unaudited.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -12,15 +12,15 @@
   "keywords": [
     "uniswap",
     "uniswap-v4",
+    "uniswap-v4-hooks",
     "uniswap-hooks",
-    "defi",
     "amm",
-    "solidity",
-    "risk",
     "impermanent-loss",
-    "lp-economics",
+    "liquidity-provider",
     "insurance",
-    "no-admin"
+    "solidity",
+    "foundry",
+    "defi"
   ],
   "scripts": {
     "build": "node web/build.mjs",

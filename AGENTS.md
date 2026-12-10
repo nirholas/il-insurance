@@ -4,7 +4,7 @@ Operating notes for AI coding agents (Claude Code, Codex, Cursor, Copilot and ot
 
 ## What this repository is
 
-Pays liquidity providers back for divergence loss, out of a fund the pool's own trading fills.
+ILInsurance is a Uniswap v4 hook that pays liquidity providers back part of their measured impermanent loss when they withdraw, out of a fund filled by a premium taken from every swap. Cover vests with time held and a claim never exceeds the fund. No owner. Unaudited.
 
 - Homepage: https://il-insurance.pages.dev
 - Source: https://github.com/nirholas/il-insurance
@@ -13,31 +13,40 @@ Pays liquidity providers back for divergence loss, out of a fund the pool's own 
 
 ## Repository layout
 
-- `docs/`
-- `lib/`
-- `script/`
-- `src/`
-- `test/`
-- `web/`
-- `README.md`
-- `LICENSE`
-- `package.json`
-
-Tests live in `test/`. Add or update a test next to the code you change.
+- `src/hooks/ILInsuranceHook.sol`: the hook. Extends OpenZeppelin's `BaseHookFee` (via `uniswap-hooks`) and `src/base/ForgeMetadata.sol` (on-chain identity).
+- `src/interfaces/IHookMetadata.sol`: the on-chain identity interface. `src/libraries/Chains.sol`: PoolManager addresses by chain id. `src/base/ForgePayout.sol` is a family base that this hook no longer uses.
+- `test/ILInsuranceHook.t.sol` (11 tests, one fuzzed), `test/ILInsuranceClaims.t.sol` (11 tests pinning partial exits, payout, fund0, vesting and the premium unit), `test/DeployScript.t.sol` (the deploy script's terms reach the constructor). `test/utils/ForgeTest.sol` is the shared harness.
+- `script/Deploy.s.sol`: mines the CREATE2 salt and deploys; reads `PREMIUM_BPS`, `COVERAGE_BPS` and `FULL_COVER_AFTER` from the environment (`.env.example`).
+- `hook.json`: the manifest `specURI()` points at. `web/`: the static site (`web/src/`, `node web/build.mjs` writes the gitignored `web/dist/`). `docs/`: deploying and integrating notes.
+- `lib/`: git submodules (`git clone --recurse-submodules`). Do not edit them.
 
 ## Setup
 
 ```bash
-npm install
+git clone --recurse-submodules https://github.com/nirholas/il-insurance
+cd il-insurance
 ```
+
+There is no npm install step. `package.json` only has script wrappers.
 
 ## Commands
 
 | Task | Command |
 |---|---|
-| build | `npm run build` |
+| build contracts | `forge build` |
+| test | `forge test` (tests here ran on Foundry 1.10.1, Solidity 0.8.26, EVM `cancun`) |
+| build the site | `node web/build.mjs` |
+| dry-run deploy | `forge script script/Deploy.s.sol --rpc-url $RPC_URL` (needs `PREMIUM_BPS`, `COVERAGE_BPS`, `FULL_COVER_AFTER`) |
 
-Run the test and lint commands above before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
+## Rules specific to this repo
+
+- The hook's flags are `afterInitialize | afterAddLiquidity | afterRemoveLiquidity | afterSwap | afterSwapReturnsDelta` (mask `0x1544`). Tests, the deploy script and the README must agree.
+- Constructor arguments are the PoolManager, `premiumBps`, `coverageBps` and `fullCoverAfter`: changing the constructor means changing `script/Deploy.s.sol`, `.env.example` and `test/DeployScript.t.sol` together. `premiumBps` is in hundredths of a bip, not basis points.
+- A claim is paid from inside the withdrawal, which the `PoolManager` has already unlocked: the hook burns its claim and takes the token directly. Never call `unlock` from a hook callback (it reverts with `AlreadyUnlocked`).
+- Fees collected before an exit, the router-as-owner payout and the single-pool binding are behaviours pinned by tests in `test/ILInsuranceClaims.t.sol`. If you change them, change the README, `hook.json` and the site in the same commit.
+- Never write "deployed" or "production": `hook.json` lists no deployments and the hook is unaudited.
+
+Run `forge test` before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
 
 ## Conventions
 
