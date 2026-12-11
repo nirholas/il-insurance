@@ -150,7 +150,7 @@ Needs `PREMIUM_BPS`, `COVERAGE_BPS` and `FULL_COVER_AFTER` (the pool's terms, fi
 
 ## Status
 
-**Unaudited.** It extends OpenZeppelin's `BaseHookFee` hook base and is tested against a real `PoolManager` (23 Foundry tests, one of them fuzzed). No third party has reviewed it. Read "where it does not help" and "what it does not do" above before putting money behind it. Not affiliated with Uniswap Labs.
+**Unaudited.** It extends OpenZeppelin's `BaseHookFee` hook base and is tested against a real `PoolManager` (23 Foundry tests, one of them fuzzed, and an invariant suite in `test/ILInsuranceInvariant.t.sol` that checks every claim, premium and fund balance against a model through random deposits, exits, swaps and time). No third party has reviewed it. Read "where it does not help" and "what it does not do" above before putting money behind it. Not affiliated with Uniswap Labs.
 
 ## FAQ
 

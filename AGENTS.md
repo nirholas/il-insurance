@@ -15,7 +15,7 @@ ILInsurance is a Uniswap v4 hook that pays liquidity providers back part of thei
 
 - `src/hooks/ILInsuranceHook.sol`: the hook. Extends OpenZeppelin's `BaseHookFee` (via `uniswap-hooks`) and `src/base/ForgeMetadata.sol` (on-chain identity).
 - `src/interfaces/IHookMetadata.sol`: the on-chain identity interface. `src/libraries/Chains.sol`: PoolManager addresses by chain id. `src/base/ForgePayout.sol` is a family base that this hook no longer uses.
-- `test/ILInsuranceHook.t.sol` (11 tests, one fuzzed), `test/ILInsuranceClaims.t.sol` (11 tests pinning partial exits, payout, fund0, vesting and the premium unit), `test/DeployScript.t.sol` (the deploy script's terms reach the constructor). `test/utils/ForgeTest.sol` is the shared harness.
+- `test/ILInsuranceHook.t.sol` (11 tests, one fuzzed), `test/ILInsuranceClaims.t.sol` (11 tests pinning partial exits, payout, fund0, vesting and the premium unit), `test/DeployScript.t.sol` (the deploy script's terms reach the constructor), `test/ILInsuranceInvariant.t.sol` (a handler-driven invariant suite: the fund is exactly backed, its ledger closes, the cover book matches what was paid in, every claim matches the documented rule, and every provider can always leave). `test/utils/ForgeTest.sol` is the shared harness.
 - `script/Deploy.s.sol`: mines the CREATE2 salt and deploys; reads `PREMIUM_BPS`, `COVERAGE_BPS` and `FULL_COVER_AFTER` from the environment (`.env.example`).
 - `hook.json`: the manifest `specURI()` points at. `web/`: the static site (`web/src/`, `node web/build.mjs` writes the gitignored `web/dist/`). `docs/`: deploying and integrating notes.
 - `lib/`: git submodules (`git clone --recurse-submodules`). Do not edit them.
